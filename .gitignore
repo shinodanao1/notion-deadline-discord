@@ -1,0 +1,7 @@
+.env
+.env.*
+node_modules/
+.DS_Store
+
+# 手元だけの記録（公開しない）
+docs/audit-log/

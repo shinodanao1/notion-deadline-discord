@@ -1,0 +1,51 @@
+name: remind
+
+on:
+  schedule:
+    # 毎日 22:50 UTC = 日本時間 7:50。GitHub の都合で数分〜数十分遅れるので、8:00 ごろに届く
+    # 毎時 0 分は実行が集中して遅れたり落ちたりしやすいので避ける
+    - cron: "50 22 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write # 下の「止まらないようにする」で、このワークフロー自身を有効にし直すため
+
+concurrency:
+  group: remind
+  cancel-in-progress: false
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: 期限の近いタスクを Discord に送る
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_DATA_SOURCE_ID: ${{ secrets.NOTION_DATA_SOURCE_ID }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          STATUS_PROPERTY: ${{ secrets.STATUS_PROPERTY || vars.STATUS_PROPERTY }}
+          ACTIVE_STATUSES: ${{ secrets.ACTIVE_STATUSES || vars.ACTIVE_STATUSES }}
+          DUE_PROPERTY: ${{ secrets.DUE_PROPERTY || vars.DUE_PROPERTY }}
+          PRIORITY_PROPERTY: ${{ secrets.PRIORITY_PROPERTY || vars.PRIORITY_PROPERTY }}
+          DAYS_AHEAD: ${{ secrets.DAYS_AHEAD || vars.DAYS_AHEAD }}
+          TIME_ZONE: ${{ secrets.TIME_ZONE || vars.TIME_ZONE }}
+        run: node remind.mjs
+
+      # 公開リポジトリでは、60 日コミットがないと定期実行が自動で止まる。
+      # 実行のたびにこのワークフローを有効にし直して、止まりにくくする（コミットは作らない）。
+      # GitHub が保証している方法ではない。止まる前に GitHub から持ち主にメールが届く
+      - name: 止まりにくくする
+        if: always() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/remind.yml/enable" || echo "::warning::有効化の呼び出しに失敗"
