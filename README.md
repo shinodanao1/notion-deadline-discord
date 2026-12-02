@@ -16,7 +16,24 @@ Notion のタスク DB から「期限切れ」と「期限が近い」タスク
 - 対象は、ステータスが「未着手」「進行中」で、期限が今日より前か、今日から 7 日以内のもの
 - 期限切れと期限が近いものに分けて、タスク名（Notion へのリンク）・期限・優先度を送る
 - 対象がない日は送らない
-- 依存パッケージなし（Node.js 20 以上）
+- 依存パッケージなし（Node.js 20.6 以上）
+
+AI（Claude Code・Codex など）に手伝ってもらいながら設定したいときは、[docs/ai-setup.md](docs/ai-setup.md) の依頼文を使う。
+
+## 必要なもの
+
+---
+
+- GitHub のアカウント
+- Discord のサーバー（Webhook を作れる権限）
+- 次の項目を持つ Notion のデータベース（項目名は「設定」で変えられる）
+
+| 項目 | 種類 | 必須 |
+| --- | --- | --- |
+| タスク名 | タイトル | 必須 |
+| ステータス | ステータス（セレクトでは動かない） | 必須 |
+| 期限 | 日付 | 必須 |
+| 優先度 | セレクト | 任意 |
 
 ## 使い方
 
@@ -25,25 +42,27 @@ Notion のタスク DB から「期限切れ」と「期限が近い」タスク
 ### ■ 1. Notion の接続を作る
 
 1. Notion の「開発者ツール」→「開発者向けの接続」→「新規コネクト」で、認証方法「API トークン」の接続を作る（<https://www.notion.so/profile/integrations>）
-2. 機能は「コンテンツを読み取る」だけにする
+2. 機能は「コンテンツを読み取る」だけにする（ユーザー情報も不要）
 3. 表示されたトークンを控える（後で GitHub の Secrets に入れる）
 4. タスク DB のページを開き、右上の「…」→「接続」から、作った接続を追加する（読ませたい DB だけでよい）
 
 ### ■ 2. データソース ID を調べる
 
-タスク DB を開き、「…」→「データソースを管理」→ データソースの「…」→「データソース ID をコピー」。
+タスク DB を開き、「…」→「データソースを管理」→ データソースの「…」→「データソース ID をコピー」。DB の URL に含まれる ID とは別のものなので注意する。データソースが複数あるときは、タスクが入っているものを選ぶ。
 
 ### ■ 3. Discord の Webhook を作る
 
-送りたいチャンネルの歯車 →「連携サービス」→「ウェブフック」→「新しいウェブフック」→「URL をコピー」。
+送りたいチャンネルの歯車 →「連携サービス」→「ウェブフック」→「新しいウェブフック」→「URL をコピー」。そのチャンネルを見られる人には、タスクの内容も見える。
 
 ### ■ 4. このリポジトリを自分のアカウントに作る
 
-「Use this template」かフォークで作る。フォークでは定期実行が初めは止まっているので、Actions タブで有効にする。
+「Use this template」で作るのがおすすめ（履歴を引き継がない、独立したリポジトリになる）。フォークでも動くが、定期実行が初めは止まっているので、Actions タブで有効にする。
 
-### ■ 5. 秘密を入れる
+### ■ 5. Secrets を入れる
 
-Settings → Secrets and variables → Actions の「Secrets」に入れる。
+トークンと Webhook の URL は GitHub の Secrets に保存する。ワークフローが実行のときに環境変数としてプログラムへ渡すので、コードやファイルには書かない。
+
+Settings → Secrets and variables → Actions →「Secrets」タブ →「New repository secret」で、次の 3 つを入れる。
 
 | 名前 | 中身 |
 | --- | --- |
@@ -51,45 +70,69 @@ Settings → Secrets and variables → Actions の「Secrets」に入れる。
 | `NOTION_DATA_SOURCE_ID` | 2 の ID |
 | `DISCORD_WEBHOOK_URL` | 3 の URL |
 
-`gh` を使うなら、値を画面に出さずに入れられる。
+`gh` を使う場合は、自分の端末で次を実行すると、値を画面に出さずに入力できる。
 
 ```bash
-gh secret set NOTION_TOKEN
+gh secret set NOTION_TOKEN --repo OWNER/REPO
 ```
 
 ### ■ 6. 試しに動かす
 
-Actions タブ →「remind」→「Run workflow」。
+1. Notion に、ステータス「未着手」・期限「今日」のテスト用タスクを 1 つ作る（対象が 0 件だと、成功しても何も届かない）。テストでも、今ある期限切れ・期限間近のタスクはまとめて送られる
+2. Actions タブ →「remind」→「Run workflow」
+3. 実行が緑になり、Discord に届いたら完了。テスト用タスクは消してよい
 
 ## 設定
 
 ---
 
-DB の項目名が違うときは、Settings → Secrets and variables → Actions の「Variables」で変える。どれも省略できる。公開リポジトリでは Variables の値は Actions のログに出るので、見せたくない値は同じ名前で「Secrets」に入れる（Secrets が優先）。
+DB の項目名などが違うときは、Settings → Secrets and variables → Actions の「Variables」で変える。どれも省略できる。
 
 | 名前 | 既定 | 意味 |
 | --- | --- | --- |
-| `STATUS_PROPERTY` | `ステータス` | ステータスの項目名（種類は「ステータス」） |
+| `STATUS_PROPERTY` | `ステータス` | ステータスの項目名 |
 | `ACTIVE_STATUSES` | `未着手,進行中` | 対象にするステータス（カンマ区切り） |
-| `DUE_PROPERTY` | `期限` | 期限の項目名（種類は「日付」） |
-| `PRIORITY_PROPERTY` | `優先度` | 優先度の項目名（種類は「セレクト」。無ければ表示しない） |
+| `DUE_PROPERTY` | `期限` | 期限の項目名 |
+| `PRIORITY_PROPERTY` | `優先度` | 優先度の項目名（無ければ表示しない） |
 | `DAYS_AHEAD` | `7` | 何日先までを「期限が近い」とするか |
 | `TIME_ZONE` | `Asia/Tokyo` | 「今日」を決めるタイムゾーン |
 
-送る時刻は `.github/workflows/remind.yml` の `cron` で変える（UTC で書く）。既定は日本時間 7:50。GitHub の定期実行は数分〜数十分遅れることがある。
+Variables は秘密でない設定のための場所で、ログに出ても伏せ字にならない。項目名も見せたくないときは、同じ名前で「Secrets」に入れる（このワークフローは Secrets を先に読む）。
+
+送る時刻は `.github/workflows/remind.yml` の `cron` で変える（UTC で書く。既定は日本時間 7:50）。
+
+## 注意
+
+---
+
+- GitHub の定期実行は、混雑で数分〜数十分遅れたり、まれに実行されなかったりする
+- 定期実行は既定のブランチ（main）のワークフローだけが動く
+- 公開リポジトリは、60 日間更新がないと定期実行が止まる（GitHub の仕様）。ワークフローは実行のたびに自分を有効にし直しているが、止まらないことは保証できない。止まったら Actions タブで有効にし直す
+- 期限が期間（開始〜終了）のときは、開始日で判断する
+- 1 回に送るのは最大 5 通まで。多すぎる分は省略して、その旨を書く
 
 ## セキュリティ
 
 ---
 
-- トークン・データソース ID・Webhook の URL は GitHub の秘密に入れ、コードには書かない
 - Actions のログには件数だけを出し、タスク名は出さない（公開リポジトリではログを誰でも読めるため）。Notion のエラーも本文は出さず、HTTP の番号とエラーの種類だけを出す
 - Discord には、メンションが効かないように送る（`allowed_mentions` を空にし、記号を全角にする）
+- トークンや Webhook の URL が漏れたら、Notion の接続のトークンを作り直し、Discord の Webhook を消して作り直してから、Secrets を入れ直す
 
-手元で中身を確かめたいときは `DRY_RUN=1` を付けると、送らずに画面に出す。Actions では使わない（ログにタスク名が出る）。
+## 手元で試す
+
+---
+
+`.env` を作って値を入れ（このファイルは git に入らない）、`DRY_RUN=1` を付けると、送らずに画面に出す。Actions では使わない（ログにタスク名が出る）。
 
 ```bash
-NOTION_TOKEN=... NOTION_DATA_SOURCE_ID=... DRY_RUN=1 node remind.mjs
+# .env
+NOTION_TOKEN=
+NOTION_DATA_SOURCE_ID=
+```
+
+```bash
+DRY_RUN=1 node --env-file=.env remind.mjs
 ```
 
 ## 止め方
