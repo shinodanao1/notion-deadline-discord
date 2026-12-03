@@ -207,12 +207,11 @@ const overdue = tasks.filter((t) => t.due < today);
 const upcoming = tasks.filter((t) => t.due >= today);
 
 console.log(`期限切れ ${overdue.length}件・${DAYS_AHEAD}日以内 ${upcoming.length}件（${today}, ${TIME_ZONE}）${truncated ? "・一部未取得" : ""}`);
-if (!tasks.length && !truncated) {
-  console.log("対象なし。送らない");
-  process.exit(0);
-}
-
-const messages = buildMessages(overdue, upcoming, truncated);
+// 対象がない日も1行送る。届かなければ「動いていない」とすぐ分かるように
+const messages =
+  !tasks.length && !truncated
+    ? [`📅 **期限のチェック**（${today}）\n✅ 期限切れ・${DAYS_AHEAD}日以内のタスクはありません`]
+    : buildMessages(overdue, upcoming, truncated);
 if (DRY_RUN) {
   // 手元で確かめる用。公開リポジトリの Actions では使わない（ログにタスク名が出る）
   console.log(messages.join("\n\n---\n\n"));
