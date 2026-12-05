@@ -181,21 +181,36 @@ function buildMessages(overdue, upcoming, truncated) {
 }
 
 async function send(content) {
+  let last = "";
   for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await fetch(WEBHOOK, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
-    });
+    let res;
+    try {
+      res = await fetch(WEBHOOK, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
+      });
+    } catch {
+      // 通信エラー（接続切れ・タイムアウト）は少し待って送り直す
+      last = "通信エラー";
+      await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
+      continue;
+    }
     if (res.status === 429) {
       const j = await res.json().catch(() => ({}));
+      last = "429";
       await new Promise((r) => setTimeout(r, Math.ceil((j.retry_after || 2) * 1000)));
+      continue;
+    }
+    if (res.status >= 500) {
+      last = String(res.status);
+      await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
       continue;
     }
     if (!res.ok) fail(`Discord への送信に失敗（${res.status}）`);
     return;
   }
-  fail("Discord への送信が 429 のまま");
+  fail(`Discord への送信が失敗のまま（${last}）`);
 }
 
 const { pages, truncated } = await fetchTasks();
