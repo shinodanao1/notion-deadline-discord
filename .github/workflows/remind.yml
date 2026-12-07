@@ -9,7 +9,6 @@ on:
 
 permissions:
   contents: read
-  actions: write # 下の「止まらないようにする」で、このワークフロー自身を有効にし直すため
 
 concurrency:
   group: remind
@@ -20,11 +19,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -40,12 +39,3 @@ jobs:
           DAYS_AHEAD: ${{ secrets.DAYS_AHEAD || vars.DAYS_AHEAD }}
           TIME_ZONE: ${{ secrets.TIME_ZONE || vars.TIME_ZONE }}
         run: node remind.mjs
-
-      # 公開リポジトリでは、60 日コミットがないと定期実行が自動で止まる。
-      # 実行のたびにこのワークフローを有効にし直して、止まりにくくする（コミットは作らない）。
-      # GitHub が保証している方法ではない。止まる前に GitHub から持ち主にメールが届く
-      - name: 止まりにくくする
-        if: always() && github.event_name == 'schedule'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/remind.yml/enable" || echo "::warning::有効化の呼び出しに失敗"
