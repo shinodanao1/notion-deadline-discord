@@ -137,6 +137,37 @@ test("Notion の壊れた JSON、項目、存在しない日付を拒否する",
   }
 });
 
+function interruptedBody(status = 200) {
+  return new Response(new ReadableStream({
+    start(controller) { controller.error(new TypeError("connection reset")); },
+  }), { status });
+}
+
+test("Notion の 200 応答の本文が途切れたら同じページだけ再取得し、Discord には一度送る", async () => {
+  const { execute, calls, waits } = harness([
+    list([task("前半", "2026-12-07")], "next"),
+    interruptedBody(),
+    list([task("後半", "2026-12-07")]),
+    Response.json({ id: "1" }),
+  ]);
+  await execute();
+  assert.deepEqual(waits, [2000]);
+  assert.equal(calls.length, 4);
+  assert.equal(calls[1].body.start_cursor, "next");
+  assert.deepEqual(calls[2].body, calls[1].body);
+  assert.match(calls[3].body.content, /今日 2件/);
+});
+
+test("Notion の本文受信失敗でも上限と HTTP エラーの扱いを守る", async () => {
+  const exhausted = harness(Array.from({ length: 3 }, () => interruptedBody()));
+  await assert.rejects(exhausted.execute, /Notion API の通信に失敗/);
+  assert.equal(exhausted.calls.length, 3);
+  assert.deepEqual(exhausted.waits, [2000, 4000]);
+  const unauthorized = harness([interruptedBody(401)]);
+  await assert.rejects(unauthorized.execute, /Notion API 401/);
+  assert.equal(unauthorized.calls.length, 1);
+});
+
 test("Notion は通信障害と 429 を再試行し Retry-After を守る", async () => {
   const { execute, calls, waits } = harness([
     new Error("network fixture"),
@@ -179,7 +210,7 @@ test("Discord は wait=true とメンション無効化を付け、429 では長
 
 test("Discord の送達不明時には再送せず、確認済み通数を残す", async () => {
   const results = Array.from({ length: 25 }, () => task("項".repeat(150), "2026-12-07"));
-  for (const failure of [new Response(null, { status: 204 }), Response.json({}), new Response(null, { status: 503 }), new Error("network fixture")]) {
+  for (const failure of [interruptedBody(), new Response(null, { status: 204 }), Response.json({}), new Response(null, { status: 503 }), new Error("network fixture")]) {
     const { execute, calls, waits, logs } = harness([list(results), Response.json({ id: "1" }), failure]);
     await assert.rejects(execute, /1\/\d通、2通目で停止。 Discord の送達を確認できない/);
     assert.equal(calls.length, 3);

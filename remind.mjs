@@ -90,22 +90,29 @@ async function request(url, headers, body, context) {
     return {};
   }
   // 応答本文にも同じタイムアウトが適用される。本文や通信例外はログに出さない。
-  return { response, json: await response.json().catch(() => null) };
+  try {
+    return { response, json: await response.json() };
+  } catch (error) {
+    // 受信済みの不正 JSON は再試行せず、本文の受信失敗だけを区別する。
+    return { response, json: null, bodyReadFailed: !(error instanceof SyntaxError) };
+  }
 }
 
 async function queryNotion(config, body, context) {
   const url = "https://api.notion.com/v1/data_sources/" + encodeURIComponent(config.dataSourceId) + "/query";
   for (let attempt = 0; attempt < 3; attempt++) {
-    const { response, json } = await request(url, {
+    const { response, json, bodyReadFailed } = await request(url, {
       Authorization: "Bearer " + config.token,
       "Notion-Version": NOTION_VERSION,
     }, body, context);
-    if (response?.ok) return json;
-    if (response && response.status !== 429 && response.status < 500) {
+    if (response?.ok) {
+      if (!bodyReadFailed) return json;
+    } else if (response && response.status !== 429 && response.status < 500) {
       throw new Error("Notion API " + response.status);
     }
     if (attempt === 2) {
-      throw new Error(response ? "Notion API " + response.status + "（再試行上限）" : "Notion API の通信に失敗");
+      if (!response || response.ok) throw new Error("Notion API の通信に失敗");
+      throw new Error("Notion API " + response.status + "（再試行上限）");
     }
     await pauseForRetry(retryDelay(response, null, attempt), context, "Notion API");
   }
